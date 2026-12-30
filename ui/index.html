@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="session-token" content="__SESSION_TOKEN__" />
+  <title>Agent Office 2.5D — Multi-Agent SDLC Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1120'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261231b" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>Agent Office 2.5D</h1>
+      <span id="wsStatusBadge" class="badge badge-warn">Đang kết nối...</span>
+      <button id="btnRetryWs" class="btn btn-ghost btn-xs hidden" type="button">Thử lại</button>
+      <span id="secretModeBadge" class="badge badge-ok" title="API Key Storage">Keyring</span>
+    </div>
+    <div class="topbar-actions">
+      <div class="budget-pill" title="Ngân sách Token dự án">
+        <span>Tokens:</span>
+        <strong id="budgetText">0 / ∞</strong>
+      </div>
+      <button id="btnNeedsYou" class="btn btn-ghost" type="button">
+        Needs You <span id="inboxCount" class="pill-count hidden">0</span>
+      </button>
+      <button id="btnNotifSettings" class="btn btn-ghost" type="button">Telegram / Call</button>
+      <button id="btnExportProject" class="btn btn-secondary" type="button" disabled>Xuất dự án</button>
+    </div>
+  </header>
+
+  <div id="sessionExpiredBanner" class="banner-alert hidden" role="alert">
+    Phiên làm việc đã hết hạn do server khởi động lại. Đang tải lại trang để lấy token mới...
+  </div>
+
+  <main class="workspace-grid">
+    <!-- Left Sidebar: Project Controls, 7-Step Pipeline & Chat -->
+    <aside class="panel sidebar-left">
+      <section class="card">
+        <div class="section-header">
+          <h2>Khởi tạo dự án</h2>
+          <button id="btnNewSession" class="btn btn-secondary btn-xs" type="button">+ Phiên mới</button>
+        </div>
+        <label class="stack-xs" style="margin-bottom:8px;">
+          <span>Phiên làm việc đã lưu</span>
+          <select id="projectHistorySelect" aria-label="Chọn phiên dự án cũ">
+            <option value="">-- Phiên mới --</option>
+          </select>
+        </label>
+        <form id="startProjectForm" class="stack-sm">
+          <label>
+            Tên dự án
+            <input id="projectNameInput" type="text" placeholder="VD: Web bán hàng thời trang" required maxlength="120" />
+          </label>
+          <label>
+            Giao việc cho Sếp Tổng (Brief 1 lần cho cả nhóm)
+            <textarea id="projectBriefInput" rows="3" maxlength="4000" placeholder="Mô tả tính năng, công nghệ (FastAPI/Supabase/Cloudflare...), giao diện... Sếp Tổng sẽ tự phân việc cho 7 agent."></textarea>
+          </label>
+          <label>
+            Thư mục làm việc (tùy chọn)
+            <div class="input-with-btn">
+              <input id="workspaceDirInput" type="text" placeholder="VD: V:\my-app (để trống = ./exports)" />
+              <button id="btnBrowseWorkspace" class="btn btn-secondary" type="button">Chọn...</button>
+            </div>
+            <small id="workspaceStatusText" class="muted">Mặc định xuất ra ./exports/&lt;project&gt;/</small>
+          </label>
+          <div class="row-2">
+            <label>
+              Loại sản phẩm
+              <select id="projectTypeSelect">
+                <option value="web">Web</option>
+                <option value="app">Mobile App</option>
+              </select>
+            </label>
+            <label>
+              Token tối đa (0 = Không giới hạn)
+              <input id="maxTokensInput" type="number" value="0" min="0" max="10000000" step="1000" />
+            </label>
+          </div>
+          <label class="checkbox-row">
+            <input id="autoModeCheckbox" type="checkbox" />
+            <span>Chạy tự động (Auto Mode)</span>
+          </label>
+          <div id="formErrorBanner" class="test-result hidden" role="alert" style="border-color:var(--danger);color:#fecdd3;"></div>
+          <div class="row-2">
+            <button id="btnStartProject" class="btn btn-primary" type="submit">Bắt đầu</button>
+            <button id="btnCancelRun" class="btn btn-danger" type="button" disabled>Dừng / Hủy</button>
+          </div>
+          <button id="btnResumeProject" class="btn btn-ghost hidden" type="button">Tiếp tục dự án dở dang</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2>Đội ngũ Agent (Sếp Tổng + 7 bước)</h2>
+          <span id="pipelineProgressText" class="muted">0 / 8</span>
+        </div>
+        <progress id="pipelineProgress" class="pipeline-progress" max="8" value="0" aria-label="Tiến độ quy trình"></progress>
+        <ul id="stepList" class="step-list"></ul>
+      </section>
+
+      <section class="card chat-card">
+        <h2>Sprint Chat</h2>
+        <div id="chatFeed" class="chat-feed" aria-live="polite"></div>
+        <form id="chatForm" class="chat-input-row">
+          <input id="chatInput" type="text" aria-label="Tin nhắn tới nhóm agent" placeholder="Nhắn tới nhóm agent..." maxlength="2000" />
+          <button class="btn btn-primary" type="submit">Gửi</button>
+        </form>
+      </section>
+    </aside>
+
+    <!-- Center: 2.5D Isometric Office Canvas -->
+    <section class="canvas-stage">
+      <canvas id="officeCanvas" width="1040" height="620" role="img" aria-label="Sơ đồ phòng làm việc 2.5D của 8 agent"></canvas>
+      <div id="needsYouBar" class="needs-you-bar hidden" role="status" aria-live="polite">
+        <div class="needs-you-info">
+          <strong id="needsYouTitle">Chờ duyệt bước</strong>
+          <p id="needsYouReason"></p>
+        </div>
+        <div class="needs-you-actions">
+          <input id="reworkNoteInput" type="text" aria-label="Ghi chú sửa lại" placeholder="Ghi chú sửa lại (nếu yêu cầu làm lại)..." />
+          <button id="btnApproveStep" class="btn btn-primary" type="button">Duyệt</button>
+          <button id="btnReworkStep" class="btn btn-warn" type="button">Làm lại</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Streaming & Artifact Viewer -->
+    <aside class="panel sidebar-right">
+      <div class="section-header">
+        <h2>Tài liệu & Code đầu ra</h2>
+        <div class="artifact-actions">
+          <button id="btnFollowStream" class="btn btn-ghost btn-xs active-pill" type="button" aria-pressed="true" title="Tự động chuyển sang agent đang viết">Live</button>
+          <button id="btnCopyArtifact" class="btn btn-secondary btn-xs" type="button">Sao chép</button>
+        </div>
+      </div>
+      <div class="section-header" style="margin-top:-6px;">
+        <span id="activeArtifactName" class="muted" aria-live="polite">Chưa có file</span>
+      </div>
+      <div id="artifactTabs" class="artifact-tabs"></div>
+      <pre id="artifactContent" class="artifact-viewer">Chọn một bước hoặc khởi chạy dự án để xem nội dung sinh ra realtime...</pre>
+    </aside>
+  </main>
+
+  <!-- Agent Config Modal -->
+  <dialog id="agentConfigDialog" class="modal" closedby="any" aria-labelledby="agentModalTitle">
+    <form id="agentConfigForm" method="dialog" class="modal-body">
+      <div class="modal-header">
+        <h3 id="agentModalTitle">Cấu hình Agent</h3>
+        <button id="btnCloseAgentModal" class="btn btn-ghost" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <input type="hidden" id="cfgAgentId" />
+      <div class="row-2">
+        <label>
+          Provider
+          <select id="cfgProvider">
+            <option value="mock">Mock (Offline)</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="custom">Custom / Ollama / LM Studio</option>
+          </select>
+        </label>
+        <label>
+          Model
+          <input id="cfgModel" type="text" placeholder="gpt-4o-mini / gemini-2.5-flash / llama3" required />
+        </label>
+      </div>
+      <label>
+        Base URL (để trống nếu dùng mặc định)
+        <input id="cfgBaseUrl" type="url" placeholder="http://localhost:11434/v1" />
+      </label>
+      <label>
+        API Key (để trống nếu giữ nguyên key cũ trong Keyring)
+        <input id="cfgApiKey" type="password" autocomplete="off" placeholder="sk-... / AIza..." />
+        <small id="cfgKeyStatus" class="muted"></small>
+      </label>
+      <div class="row-3">
+        <label>
+          Temperature
+          <input id="cfgTemp" type="number" step="0.1" min="0" max="1.5" value="0.4" />
+        </label>
+        <label>
+          Max Tokens
+          <input id="cfgMaxTokens" type="number" min="64" max="16384" value="1600" />
+        </label>
+        <label>
+          Timeout (s)
+          <input id="cfgTimeout" type="number" min="30" max="600" value="180" />
+        </label>
+      </div>
+      <div class="stack-xs">
+        <span>Skill Presets</span>
+        <div id="cfgSkillsBox" class="skills-box"></div>
+      </div>
+      <div class="stack-xs">
+        <span>MCP Servers (GitHub)</span>
+        <div id="cfgMcpsBox" class="skills-box"></div>
+      </div>
+      <div class="stack-xs">
+        <div class="section-header">
+          <span>Gán Service API ngoài (Supabase / Cloudflare / REST)</span>
+          <button id="btnAddServiceApi" class="btn btn-secondary btn-xs" type="button">+ Thêm API</button>
+        </div>
+        <div id="cfgServiceApisList" class="stack-xs"></div>
+      </div>
+      <label>
+        System Prompt bổ sung
+        <textarea id="cfgSystemPrompt" rows="3" placeholder="Hướng dẫn riêng cho agent này..."></textarea>
+      </label>
+      <label class="checkbox-row">
+        <input id="cfgOverrideBase" type="checkbox" />
+        <span>Ghi đè hoàn toàn prompt vai trò mặc định</span>
+      </label>
+      <div id="cfgTestResult" class="test-result hidden"></div>
+      <div class="modal-footer">
+        <button id="btnTestAgentConn" class="btn btn-secondary" type="button">Test Connection</button>
+        <button class="btn btn-primary" type="submit">Lưu cấu hình</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Notification Settings Modal -->
+  <dialog id="notificationDialog" class="modal" closedby="any" aria-labelledby="notifModalTitle">
+    <form id="notificationForm" method="dialog" class="modal-body">
+      <div class="modal-header">
+        <h3 id="notifModalTitle">Thông báo Telegram & Cuộc gọi</h3>
+        <button id="btnCloseNotifModal" class="btn btn-ghost" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <label class="checkbox-row">
+        <input id="notifTgEnabled" type="checkbox" />
+        <span>Bật gửi tin nhắn Telegram Bot (POST API)</span>
+      </label>
+      <div class="row-2">
+        <label>
+          Telegram Chat ID
+          <input id="notifTgChatId" type="text" placeholder="123456789" />
+        </label>
+        <label>
+          Telegram Bot Token
+          <input id="notifTgToken" type="password" autocomplete="off" placeholder="Để trống nếu giữ nguyên" />
+        </label>
+      </div>
+      <hr class="divider" />
+      <label class="checkbox-row">
+        <input id="notifVoiceEnabled" type="checkbox" />
+        <span>Bật gọi thoại Telegram qua CallMeBot (Opt-in khi hoàn tất)</span>
+      </label>
+      <div class="row-2">
+        <label>
+          CallMeBot Username / SĐT
+          <input id="notifCallUser" type="password" autocomplete="off" placeholder="@username (để trống nếu giữ nguyên)" />
+        </label>
+        <label>
+          Ngôn ngữ đọc (TTS)
+          <input id="notifCallLang" type="text" value="vi-VN-Standard-A" />
+        </label>
+      </div>
+      <label class="checkbox-row">
+        <input id="notifOnApproval" type="checkbox" />
+        <span>Thông báo cả khi dừng ở cổng duyệt tay</span>
+      </label>
+      <div id="notifTestResult" class="test-result hidden"></div>
+      <div class="modal-footer">
+        <button id="btnTestNotif" class="btn btn-secondary" type="button">Test Notification</button>
+        <button class="btn btn-primary" type="submit">Lưu cài đặt</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/static/js/app.js?v=20261231b"></script>
+</body>
+</html>
